@@ -377,10 +377,12 @@ impl<'a> Deserializer<'a> for MsgType {
         *buffer = &buffer[1..];
 
         match val {
+            b'P' => Ok(MsgType::Ping),
+            b'O' => Ok(MsgType::Pong),
             b'C' => Ok(MsgType::Chat),
             b'A' => Ok(MsgType::Ack),
             b'R' => Ok(MsgType::Re),
-            b'P' => Ok(MsgType::Peers),
+            b'L' => Ok(MsgType::Peers),
             _ => Err("Invalid protocol byte received"),
         }
     }

@@ -6,7 +6,7 @@ use crate::{
     hash::merkle_root,
 };
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     io::ErrorKind,
     net::{SocketAddr, UdpSocket},
     thread,
@@ -47,6 +47,7 @@ impl<'a> Serializer for Chunk<'a> {
 impl<'a> Deserializer<'a> for Chunk<'a> {
     fn deserialze(buffer: &mut &'a [u8]) -> std::prelude::v1::Result<Self, &'static str> {
         // Min header size: 32 (Hash) + 2 (index) + 2 (total_chunks) = 40 bytes
+
         const MIN_HEADER_SIZE: usize = 38;
         if buffer.len() < MIN_HEADER_SIZE {
             return Err("Buffer is too small for a valid message chunk");
@@ -80,7 +81,7 @@ impl<'a> Deserializer<'a> for Chunk<'a> {
 impl<'a> ChunkSended {
     // CREATE CHUNK AND THEN SEND TO ALL PEERS
     pub fn send_in_chunks(
-        &mut self,
+        &self,
         msg_type: MsgType,
         msg: &[u8],
         id: Option<U256>,
@@ -144,7 +145,6 @@ impl<'a> ChunkSended {
             // Seding Message to 5 active peers only
             for peer_list in peers.chunks(5) {
                 let mut active_peers = peer_list.to_vec();
-                println!("Message sended to: {:?}", peer_list);
 
                 for packet in &batch {
                     active_peers.retain(|peer| match socket.send_to(packet, peer) {

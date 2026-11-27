@@ -38,7 +38,7 @@ fn main() {
 
     let list_clone = Arc::clone(&node_list);
 
-    let mut sender_cache = Arc::new(ChunkSended::default());
+    let sender_cache = Arc::new(ChunkSended::default());
     let sended_data_clone = Arc::clone(&sender_cache);
 
     let ack_data_clone = Arc::clone(&Arc::new(AckData(DashMap::new())));
@@ -94,9 +94,16 @@ fn main() {
                         }
                     } else {
                         let mut nodes_list = list_clone.lock().unwrap();
+                        // TODO: Correct this condition
                         if !nodes_list.tracker.contains(&src) {
                             nodes_list.tracker.push(src);
-                            nodes_list.combined_list.push(src);
+                            if !nodes_list.combined_list.contains(&src) {
+                                nodes_list.combined_list.push(src);
+                            } else {
+                                return;
+                            }
+                        } else {
+                            return;
                         }
                     }
                 }
@@ -136,9 +143,15 @@ fn main() {
         new_list.serialize(&mut buffer);
 
         println!("List sended to:- {:?}", send_to_peers);
-        let cache = Arc::get_mut(&mut sender_cache).unwrap();
 
-        match cache.send_in_chunks(MsgType::Peers, &buffer, None, None, &send_to_peers, &socket) {
+        match sender_cache.send_in_chunks(
+            MsgType::Peers,
+            &buffer,
+            None,
+            None,
+            &send_to_peers,
+            &socket,
+        ) {
             Ok(_msg_id) => {
                 let mut list = node_list.lock().unwrap();
                 list.tracker.retain(|&node| !send_to_peers.contains(&node));
