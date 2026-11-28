@@ -10,7 +10,7 @@ use std::{
     env,
     net::{SocketAddr, ToSocketAddrs, UdpSocket},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
     thread,
     time::Duration,
     vec,
@@ -19,8 +19,8 @@ pub mod utils;
 
 // Storage for Address
 struct NodeState {
-    peer: Arc<Vec<SocketAddr>>,
-    active_peer: HashMap<Duration, SocketAddr>,
+    peer: RwLock<Arc<Vec<SocketAddr>>>,
+    active_peer: RwLock<HashMap<Duration, SocketAddr>>,
 }
 
 // Type based distribution
@@ -63,11 +63,11 @@ fn main() {
     let socket_clone = Arc::clone(&socket);
     // ;
 
-    let mut state = Arc::new(NodeState {
-        peer: Arc::new(Vec::new()),
-        active_peer: HashMap::new(),
+    let state = Arc::new(NodeState {
+        peer: RwLock::new(Arc::new(Vec::new())),
+        active_peer: RwLock::new(HashMap::new()),
     });
-    let mut state_clone = Arc::clone(&state);
+    let state_clone = Arc::clone(&state);
 
     let chunk_vec = Arc::new(Mutex::new(ChunkVec(HashMap::new())));
     let chunk_vec_clone = Arc::clone(&chunk_vec);
@@ -93,7 +93,7 @@ fn main() {
                 let actual_byte = buff[..amt].to_vec();
 
                 let socket_clone_clone = Arc::clone(&socket_clone);
-                let mut state_clone_clone = Arc::clone(&state_clone);
+                let state_clone_clone = Arc::clone(&state_clone);
                 let completed_msg_clone_clone = Arc::clone(&completed_msg_clone);
                 let chunk_vec_clone_clone = Arc::clone(&chunk_vec_clone);
                 let mut sended_data_clone_clone = Arc::clone(&sended_data_clone);
@@ -108,10 +108,10 @@ fn main() {
                                 .next()
                                 .unwrap()
                         {
-                            if !state_clone_clone.peer.contains(&src) {
+                            if !state_clone_clone.peer.read().unwrap().contains(&src) {
                                 println!("New address connected: {:?}", src);
-                                // let mutable_vec = Arc::make_mut(&mut state_clone_clone);
-                                // Arc::get_mut(&mut mutable_vec.peer).unwrap().push(src);
+                                Arc::make_mut(&mut state_clone_clone.peer.write().unwrap())
+                                    .push(src);
                             }
                         }
                     }
@@ -318,9 +318,8 @@ fn main() {
                                     save_to_file(file_path, &exiting_peers)
                                         .expect("Failed to save to file");
 
-                                    let mutable = Arc::make_mut(&mut state_clone_clone.peer);
-
-                                    mutable.extend(exiting_peers);
+                                    Arc::make_mut(&mut state_clone_clone.peer.write().unwrap())
+                                        .extend(exiting_peers);
                                 }
                                 // ;
                             }
@@ -344,8 +343,10 @@ fn main() {
         if !text.is_empty() {
             let peers: Arc<Vec<SocketAddr>> = 'get_peers: {
                 {
-                    if !state.peer.is_empty() {
-                        break 'get_peers state.peer.clone();
+                    let read_peer = state.peer.read().unwrap();
+
+                    if !read_peer.is_empty() {
+                        break 'get_peers read_peer.clone();
                     }
                 }
 
@@ -364,26 +365,24 @@ fn main() {
                 // ;
 
                 // Checking if Peer-List Exists else add List from File recieved from Matchmaker
-                if state.peer.is_empty() {
-                    Arc::get_mut(&mut state).unwrap().peer = Arc::new(fetched_peers);
-                    state.peer.clone()
-                } else {
-                    state.peer.clone()
+                let mut write_peers = state.peer.write().unwrap();
+                if write_peers.is_empty() {
+                    *write_peers = Arc::new(fetched_peers);
                 }
+
+                Arc::clone(&write_peers)
                 // ;
             };
-
-            let send_to_peers = peers.clone();
 
             let msg_byte = text.as_bytes();
             let msg_type = p2p_lib::MsgType::Chat;
 
             // TODO:- Handle error correctly as with error there will be ip of those whome failed to send chunks
             let _msg_id = sended_data
-                .send_in_chunks(msg_type, msg_byte, None, None, &send_to_peers, &socket)
+                .send_in_chunks(msg_type, msg_byte, None, None, &peers, &socket)
                 .expect("Failed to send");
 
-            Arc::make_mut(&mut state.peer).retain(|add| {
+            Arc::make_mut(&mut state.peer.write().unwrap()).retain(|add| {
                 *add != "della-awakenings.tun.ply.gg:38576"
                     .to_socket_addrs()
                     .unwrap()
