@@ -20,7 +20,7 @@ pub mod utils;
 // Storage for Address
 struct NodeState {
     peer: RwLock<Arc<Vec<SocketAddr>>>,
-    active_peer: RwLock<HashMap<Duration, SocketAddr>>,
+    active_peer: RwLock<Arc<Vec<SocketAddr>>>,
 }
 
 // Type based distribution
@@ -65,9 +65,10 @@ fn main() {
 
     let state = Arc::new(NodeState {
         peer: RwLock::new(Arc::new(Vec::new())),
-        active_peer: RwLock::new(HashMap::new()),
+        active_peer: RwLock::new(Arc::new(Vec::new())),
     });
     let state_clone = Arc::clone(&state);
+    let clone_of_state = Arc::clone(&state);
 
     let chunk_vec = Arc::new(Mutex::new(ChunkVec(HashMap::new())));
     let chunk_vec_clone = Arc::clone(&chunk_vec);
@@ -331,6 +332,45 @@ fn main() {
     });
     // ;
 
+    // Heartbeat
+    thread::spawn(move || {
+        loop {
+            {
+                let total_peer = clone_of_state.peer.read().unwrap();
+                let mut active_peer = clone_of_state.active_peer.write().unwrap();
+
+                if !total_peer.is_empty() && active_peer.is_empty() {
+                    let active_vec = Arc::make_mut(&mut *active_peer);
+                    active_vec.extend(total_peer.iter().take(10).copied());
+                    println!("{:?}", active_peer);
+                }
+            }
+
+            let path = Path::new("./addr.peer.bin");
+            let mut fetched_peers: Vec<SocketAddr> = read_from_file(path).unwrap_or_default();
+
+            // Checking if file with Peer-List already exists if not then using matchmaker ip as peer
+            if fetched_peers.is_empty() {
+                if let Ok(mut resolved) = "della-awakenings.tun.ply.gg:38576".to_socket_addrs() {
+                    if let Some(addr) = resolved.next() {
+                        fetched_peers.push(addr)
+                    }
+                }
+            }
+            // ;
+
+            // Checking if Peer-List Exists else add List from File recieved from Matchmaker
+            let mut write_peers = clone_of_state.peer.write().unwrap();
+            if write_peers.is_empty() {
+                // adds peers to active peers and peers
+                Arc::make_mut(&mut *clone_of_state.active_peer.write().unwrap())
+                    .extend(fetched_peers.iter().take(10).copied());
+                *write_peers = Arc::new(fetched_peers);
+            }
+            // ;
+        }
+    });
+
     // -- SENDER --
     let stdin = std::io::stdin();
     let mut input = String::new();
@@ -341,41 +381,10 @@ fn main() {
         let text = input.trim().to_string();
 
         if !text.is_empty() {
-            let peers: Arc<Vec<SocketAddr>> = 'get_peers: {
-                {
-                    let read_peer = state.peer.read().unwrap();
-
-                    if !read_peer.is_empty() {
-                        break 'get_peers read_peer.clone();
-                    }
-                }
-
-                let path = Path::new("./addr.peer.bin");
-                let mut fetched_peers: Vec<SocketAddr> = read_from_file(path).unwrap_or_default();
-
-                // Checking if file with Peer-List already exists if not then using matchmaker ip as peer
-                if fetched_peers.is_empty() {
-                    if let Ok(mut resolved) = "della-awakenings.tun.ply.gg:38576".to_socket_addrs()
-                    {
-                        if let Some(addr) = resolved.next() {
-                            fetched_peers.push(addr)
-                        }
-                    }
-                }
-                // ;
-
-                // Checking if Peer-List Exists else add List from File recieved from Matchmaker
-                let mut write_peers = state.peer.write().unwrap();
-                if write_peers.is_empty() {
-                    *write_peers = Arc::new(fetched_peers);
-                }
-
-                Arc::clone(&write_peers)
-                // ;
-            };
-
             let msg_byte = text.as_bytes();
             let msg_type = p2p_lib::MsgType::Chat;
+
+            let peers = state.active_peer.read().unwrap();
 
             // TODO:- Handle error correctly as with error there will be ip of those whome failed to send chunks
             let _msg_id = sended_data
